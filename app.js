@@ -1744,30 +1744,43 @@
     }, 1000);
   }
 
-  // Device Detection & Mobile Single-Screen Switcher
+  // Device Detection & Dynamic Viewport Size Adaptation
+  function getViewportWidth() {
+    return Math.round(window.visualViewport?.width || window.innerWidth || document.documentElement.clientWidth || 1024);
+  }
+
   function detectAutoDevice() {
-    const narrow = window.matchMedia("(max-width: 768px)").matches;
+    const vw = getViewportWidth();
+    const narrow = vw <= 768;
     const uaMobile = /Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(navigator.userAgent);
     const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
-    if (narrow || (uaMobile && window.innerWidth <= 920) || (coarsePointer && window.innerWidth <= 820)) {
+    if (narrow || (uaMobile && vw <= 920) || (coarsePointer && vw <= 820)) {
       return "mobile";
     }
     return "desktop";
+  }
+
+  function updateViewportSizeAttr() {
+    const vw = getViewportWidth();
+    const sizeTier = vw <= 380 ? "compact" : vw <= 768 ? "mobile" : "desktop";
+    document.body.dataset.screenSize = sizeTier;
   }
 
   function applyDeviceMode(mode) {
     const prev = state.deviceMode;
     state.deviceMode = mode;
     document.body.dataset.device = mode;
+    updateViewportSizeAttr();
 
     if (el.toggleDeviceModeBtn) {
       el.toggleDeviceModeBtn.textContent = mode === "mobile" ? "切換桌機版介面" : "切換手機版介面";
     }
     if (el.deviceModeIndicator) {
+      const vw = getViewportWidth();
       el.deviceModeIndicator.textContent =
         mode === "mobile"
-          ? "目前為手機版單畫面介面，可使用上方下拉選單切換功能。"
-          : "目前為桌機版雙欄介面，API 金鑰僅保存在你的瀏覽器本機。";
+          ? `手機版單畫面介面（偵測寬度 ${vw}px）`
+          : `桌機版雙欄介面（偵測寬度 ${vw}px）`;
     }
 
     if (mode === "mobile") {
@@ -2052,12 +2065,17 @@
 
     const mqMobile = window.matchMedia("(max-width: 768px)");
     const onViewportChange = () => {
-      if (!state.deviceOverride) {
-        applyDeviceMode(detectAutoDevice());
-      }
+      updateViewportSizeAttr();
+      const targetMode = state.deviceOverride || detectAutoDevice();
+      applyDeviceMode(targetMode);
     };
     if (typeof mqMobile.addEventListener === "function") {
       mqMobile.addEventListener("change", onViewportChange);
+    }
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("orientationchange", onViewportChange);
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
+      window.visualViewport.addEventListener("resize", onViewportChange);
     }
 
     el.originInput.addEventListener("focus", () => renderPlaceDropdown("origin"));

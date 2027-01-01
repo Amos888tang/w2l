@@ -59,6 +59,7 @@
 
   /* Layout */
   --container-max: 1120px;
+  --container-mobile-max: 480px;
   --control-height: 40px;
 
   /* Elevation */
