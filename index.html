@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="stylesheet" href="./styles.css?v=3">
 </head>
 <body>
   <header class="topbar">
@@ -46,7 +46,7 @@
       <label class="mobile-nav-label" for="mobileScreenSelect">功能畫面</label>
       <select id="mobileScreenSelect" class="select-input mobile-nav-select" aria-label="切換功能畫面">
         <option value="route">1. 路線與交通工具</option>
-        <option value="schedule">2. 出發時間與主動查詢設定</option>
+        <option value="schedule">2. 建議路線與出發時間</option>
         <option value="result">3. 車程比較與建議出發時間</option>
         <option value="places">4. 我的地點與收藏管理</option>
         <option value="settings">5. 連接 Google Maps 金鑰</option>
@@ -197,13 +197,30 @@
           </div>
 
           <div class="mobile-step-actions">
-            <button type="button" class="btn-secondary" data-go-screen="schedule">調整出發時間</button>
+            <button type="button" class="btn-primary" id="mobileNextToStep2Btn">下一步：選擇建議路線與出發時間</button>
           </div>
           </div>
 
           <hr class="section-divider desktop-only-divider">
 
           <div class="form-pane" data-pane="schedule">
+          <div class="field-group" id="routeCandidatesBlock">
+            <div class="field-label-row">
+              <span class="field-label" id="candidateRoutesLabel">建議路線選擇</span>
+              <button type="button" class="text-link-btn" id="refreshRoutesBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="23 4 23 10 17 10"></polyline>
+                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                </svg>
+                <span>更新建議路線</span>
+              </button>
+            </div>
+            <p class="field-hint" id="candidateRoutesHint">系統將依據你選定的路線查詢各出發時段車程。</p>
+            <div class="route-candidates-list" id="routeCandidatesList" role="radiogroup" aria-labelledby="candidateRoutesLabel"></div>
+          </div>
+
+          <hr class="section-divider">
+
           <div class="field-group">
             <label class="field-label" for="departureDateInput">預計出發時間</label>
             <div class="two-col-fields">
@@ -267,6 +284,9 @@
             </div>
 
             <p class="probe-preview" id="probePreview">將主動查詢：17:00、17:30、18:00、18:30、19:00</p>
+          </div>
+          <div class="mobile-step-back">
+            <button type="button" class="btn-secondary" data-go-screen="route">返回修改起終點</button>
           </div>
           </div>
 
@@ -422,8 +442,11 @@
               </svg>
               <span>在 Google 地圖開啟路線</span>
             </a>
+            <button type="button" class="btn-secondary mobile-only-btn" data-go-screen="schedule">
+              更換路線或出發時間
+            </button>
             <button type="button" class="btn-secondary mobile-only-btn" data-go-screen="route">
-              修改路線與條件
+              修改起終點與交通工具
             </button>
           </div>
         </div>
@@ -605,7 +628,7 @@
     </div>
   </footer>
 
-  <script src="./config.js?v=2" defer></script>
-  <script src="./app.js?v=2" defer></script>
+  <script src="./config.js?v=3" defer></script>
+  <script src="./app.js?v=3" defer></script>
 </body>
 </html>

@@ -100,6 +100,10 @@
     savedPlacesBtnLabel: document.getElementById("savedPlacesBtnLabel"),
     openSettingsBtn: document.getElementById("openSettingsBtn"),
     mobileScreenSelect: document.getElementById("mobileScreenSelect"),
+    mobileNextToStep2Btn: document.getElementById("mobileNextToStep2Btn"),
+    refreshRoutesBtn: document.getElementById("refreshRoutesBtn"),
+    candidateRoutesHint: document.getElementById("candidateRoutesHint"),
+    routeCandidatesList: document.getElementById("routeCandidatesList"),
     formHeading: document.getElementById("formHeading"),
     deviceModeIndicator: document.getElementById("deviceModeIndicator"),
     toggleDeviceModeBtn: document.getElementById("toggleDeviceModeBtn"),
@@ -211,6 +215,10 @@
     deviceMode: "desktop", // "desktop" | "mobile"
     deviceOverride: null, // null | "desktop" | "mobile"
     mobileScreen: "route", // "route" | "schedule" | "result" | "places" | "settings"
+    candidateRoutes: [],
+    selectedCandidateIndex: 0,
+    candidateQueryKey: "",
+    isFetchingCandidates: false,
     lastFocusedBeforeDrawer: null,
     clearConfirmTimer: null,
     clearConfirmArmed: false,
@@ -627,6 +635,7 @@
       state.destCoords = coords;
     }
     state.activePresetId = null;
+    invalidateCandidates();
     closePlaceDropdowns();
   }
 
@@ -1135,11 +1144,359 @@
     }
   }
 
+  // Candidate Route Selector (Google Maps alternative routes on Step 2 / Desktop)
+  function getCandidateCacheKey() {
+    const o = el.originInput.value.trim();
+    const d = el.destinationInput.value.trim();
+    return `${o}|${d}|${state.mode}|${state.apiKey ? "live" : "demo"}`;
+  }
+
+  function getSelectedCandidateRoute() {
+    if (!state.candidateRoutes || state.candidateRoutes.length === 0) return null;
+    return state.candidateRoutes[state.selectedCandidateIndex] || state.candidateRoutes[0];
+  }
+
+  function invalidateCandidates() {
+    state.candidateQueryKey = "";
+    state.candidateRoutes = [];
+    state.selectedCandidateIndex = 0;
+  }
+
+  function pickMatchingRoute(routes, targetCandidate) {
+    if (!Array.isArray(routes) || routes.length === 0) return null;
+    if (!targetCandidate || routes.length === 1) return routes[0];
+
+    const targetDesc = (targetCandidate.description || "").trim().toLowerCase();
+    if (targetDesc) {
+      const exact = routes.find((r) => (r.description || r.summary || "").trim().toLowerCase() === targetDesc);
+      if (exact) return exact;
+
+      const targetTokens = targetDesc.split(/[、,，\s和與]+/).filter((t) => t.length >= 2);
+      if (targetTokens.length > 0) {
+        let bestOverlap = null;
+        let bestScore = 0;
+        routes.forEach((r) => {
+          const d = (r.description || r.summary || "").trim().toLowerCase();
+          const score = targetTokens.filter((t) => d.includes(t)).length;
+          if (score > bestScore) {
+            bestScore = score;
+            bestOverlap = r;
+          }
+        });
+        if (bestOverlap && bestScore > 0) return bestOverlap;
+      }
+    }
+
+    if (typeof targetCandidate.distanceMeters === "number") {
+      let closest = routes[0];
+      let minDiff = Infinity;
+      routes.forEach((r) => {
+        const dist = typeof r.distanceMeters === "number" ? r.distanceMeters : r.legs?.[0]?.distance?.value;
+        if (typeof dist === "number") {
+          const diff = Math.abs(dist - targetCandidate.distanceMeters);
+          if (diff < minDiff) {
+            minDiff = diff;
+            closest = r;
+          }
+        }
+      });
+      return closest;
+    }
+
+    return routes[0];
+  }
+
+  function renderCandidateRoutes() {
+    if (!el.routeCandidatesList) return;
+    el.routeCandidatesList.innerHTML = "";
+
+    if (state.isFetchingCandidates) {
+      el.candidateRoutesHint.textContent = state.apiKey
+        ? "正在向 Google Maps 取得建議路線..."
+        : "正在取得建議路線...";
+      return;
+    }
+
+    if (state.candidateRoutes.length === 0) {
+      el.candidateRoutesHint.textContent = "設定出發地與目的地後，點「更新建議路線」即可選擇要走的路線。";
+      return;
+    }
+
+    const modeInfo = MODE_META[state.mode] || MODE_META.DRIVING;
+    el.candidateRoutesHint.textContent =
+      state.candidateRoutes.length > 1
+        ? `已找到 ${state.candidateRoutes.length} 條${modeInfo.label}建議路線，請點選你要走的路線再查各時段車程：`
+        : `已取得${modeInfo.label}建議路線，設定下方出發時間後即可主動查詢各時段車程：`;
+
+    state.candidateRoutes.forEach((route, idx) => {
+      const isSelected = idx === state.selectedCandidateIndex;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "route-candidate-btn";
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", String(isSelected));
+
+      const main = document.createElement("span");
+      main.className = "route-candidate-main";
+
+      const title = document.createElement("span");
+      title.className = "route-candidate-title";
+      title.textContent = route.title;
+      main.appendChild(title);
+
+      if (route.subtitle) {
+        const sub = document.createElement("span");
+        sub.className = "route-candidate-sub";
+        sub.textContent = route.subtitle;
+        main.appendChild(sub);
+      }
+
+      if (Array.isArray(route.warnings) && route.warnings.length > 0) {
+        route.warnings.slice(0, 2).forEach((w) => {
+          const warn = document.createElement("span");
+          warn.className = "route-candidate-warn";
+          warn.textContent = w;
+          main.appendChild(warn);
+        });
+      }
+
+      const meta = document.createElement("span");
+      meta.className = "route-candidate-meta";
+      const dur = document.createElement("span");
+      dur.className = "route-candidate-duration";
+      dur.textContent = formatDurationMinutes(route.durationMin);
+      meta.appendChild(dur);
+
+      if (route.distanceKm !== null && route.distanceKm !== undefined) {
+        const dist = document.createElement("span");
+        dist.className = "route-candidate-distance";
+        dist.textContent = `${route.distanceKm} 公里`;
+        meta.appendChild(dist);
+      }
+
+      btn.append(main, meta);
+      btn.addEventListener("click", () => {
+        state.selectedCandidateIndex = idx;
+        renderCandidateRoutes();
+      });
+      el.routeCandidatesList.appendChild(btn);
+    });
+  }
+
+  async function fetchCandidateRoutes({ force = false } = {}) {
+    const origin = el.originInput.value.trim();
+    const destination = el.destinationInput.value.trim();
+    if (!origin || !destination) {
+      state.candidateRoutes = [];
+      renderCandidateRoutes();
+      return;
+    }
+
+    const cacheKey = getCandidateCacheKey();
+    if (!force && state.candidateQueryKey === cacheKey && state.candidateRoutes.length > 0) {
+      renderCandidateRoutes();
+      return;
+    }
+
+    state.isFetchingCandidates = true;
+    if (el.refreshRoutesBtn) el.refreshRoutesBtn.disabled = true;
+    renderCandidateRoutes();
+
+    try {
+      const planned = parseDateTime(el.departureDateInput.value, el.departureTimeInput.value);
+      const nowPlus = Date.now() + 90 * 1000;
+      const queryTime = planned.getTime() >= nowPlus ? planned : new Date(nowPlus);
+      let candidates = [];
+
+      if (state.apiKey) {
+        await loadGoogleMapsApi(state.apiKey);
+        let fetchedLive = false;
+
+        try {
+          const routesLib = await window.google.maps.importLibrary("routes");
+          if (routesLib?.Route && typeof routesLib.Route.computeRoutes === "function") {
+            const req = {
+              origin: state.originCoords
+                ? { lat: state.originCoords.lat, lng: state.originCoords.lng }
+                : origin,
+              destination: state.destCoords
+                ? { lat: state.destCoords.lat, lng: state.destCoords.lng }
+                : destination,
+              travelMode: state.mode,
+              computeAlternativeRoutes: true,
+              fields: ["description", "durationMillis", "distanceMeters", "warnings", "routeLabels"],
+            };
+
+            if (state.mode === "DRIVING" || state.mode === "TWO_WHEELER") {
+              req.routingPreference = "TRAFFIC_AWARE";
+              req.departureTime = queryTime;
+            } else if (state.mode === "TRANSIT") {
+              req.departureTime = queryTime;
+            }
+
+            const resp = await routesLib.Route.computeRoutes(req);
+            if (Array.isArray(resp?.routes) && resp.routes.length > 0) {
+              candidates = resp.routes.map((r, idx) => {
+                const desc = (r.description || "").trim();
+                const labels = Array.isArray(r.routeLabels) ? r.routeLabels : [];
+                const isDefault = labels.includes("DEFAULT_ROUTE") || idx === 0;
+                const isFuel = labels.includes("FUEL_EFFICIENT");
+                const durationMin =
+                  typeof r.durationMillis === "number" ? Math.max(1, Math.round(r.durationMillis / 60000)) : 20;
+                const distanceMeters = typeof r.distanceMeters === "number" ? r.distanceMeters : null;
+                const distanceKm = distanceMeters !== null ? Number((distanceMeters / 1000).toFixed(1)) : null;
+
+                return {
+                  id: `g_${idx}`,
+                  index: idx,
+                  description: desc,
+                  title: desc ? `途經 ${desc}` : `建議路線 ${idx + 1}`,
+                  subtitle: isDefault ? "Google Maps 預設最快路線" : isFuel ? "節能建議路線" : "替代路線",
+                  durationMin,
+                  distanceKm,
+                  distanceMeters,
+                  warnings: Array.isArray(r.warnings) ? r.warnings.filter(Boolean) : [],
+                  isDefault,
+                };
+              });
+              fetchedLive = true;
+            }
+          }
+        } catch {
+          // Fallback to DirectionsService below
+        }
+
+        if (!fetchedLive && state.mode !== "TWO_WHEELER") {
+          const directionsService = new window.google.maps.DirectionsService();
+          const req = {
+            origin: state.originCoords || origin,
+            destination: state.destCoords || destination,
+            travelMode: window.google.maps.TravelMode[state.mode] || window.google.maps.TravelMode.DRIVING,
+            provideRouteAlternatives: true,
+          };
+          if (state.mode === "DRIVING") {
+            req.drivingOptions = {
+              departureTime: queryTime,
+              trafficModel: window.google.maps.TrafficModel.BEST_GUESS,
+            };
+          } else if (state.mode === "TRANSIT") {
+            req.transitOptions = { departureTime: queryTime };
+          }
+          const dirResp = await directionsService.route(req);
+          if (Array.isArray(dirResp?.routes) && dirResp.routes.length > 0) {
+            candidates = dirResp.routes.map((r, idx) => {
+              const leg = r.legs?.[0];
+              const desc = (r.summary || "").trim();
+              const sec = leg?.duration_in_traffic?.value ?? leg?.duration?.value ?? 1800;
+              const distM = leg?.distance?.value ?? null;
+              return {
+                id: `d_${idx}`,
+                index: idx,
+                description: desc,
+                title: desc ? `途經 ${desc}` : `建議路線 ${idx + 1}`,
+                subtitle: idx === 0 ? "Google Maps 預設路線" : "替代路線",
+                durationMin: Math.max(1, Math.round(sec / 60)),
+                distanceKm: distM !== null ? Number((distM / 1000).toFixed(1)) : null,
+                distanceMeters: distM,
+                warnings: Array.isArray(r.warnings) ? r.warnings.filter(Boolean) : [],
+                isDefault: idx === 0,
+              };
+            });
+          }
+        }
+      } else {
+        // Offline / Demo mode: query OSRM alternatives when possible
+        const originPt = state.originCoords || (await geocodePlaceFallback(origin));
+        const destPt = state.destCoords || (await geocodePlaceFallback(destination));
+        const mult = estimateTrafficMultiplier(planned, state.mode);
+
+        if (originPt && destPt) {
+          try {
+            const osrmProfile = state.mode === "WALKING" ? "foot" : state.mode === "BICYCLING" ? "bike" : "driving";
+            const osrmUrl = `https://router.project-osrm.org/route/v1/${osrmProfile}/${originPt.lng},${originPt.lat};${destPt.lng},${destPt.lat}?overview=false&alternatives=3`;
+            const resp = await fetch(osrmUrl);
+            if (resp.ok) {
+              const data = await resp.json();
+              if (Array.isArray(data?.routes) && data.routes.length > 0) {
+                candidates = data.routes.slice(0, 3).map((r, idx) => {
+                  const baseMin = Math.max(4, r.duration / 60);
+                  const modeAdj = state.mode === "TRANSIT" ? baseMin * 1.28 + 6 : state.mode === "TWO_WHEELER" ? baseMin * 0.94 : baseMin;
+                  const desc = (r.legs?.[0]?.summary || "").trim();
+                  return {
+                    id: `o_${idx}`,
+                    index: idx,
+                    description: desc,
+                    title: desc ? `途經 ${desc}` : idx === 0 ? "建議最快路線（推估）" : `替代路線 ${idx + 1}（推估）`,
+                    subtitle: idx === 0 ? "預設建議路線（連接 Google Maps 金鑰可查即時路線）" : "替代推估路線",
+                    durationMin: Math.max(3, Math.round(modeAdj * mult)),
+                    baseFreeFlowMin: modeAdj,
+                    distanceKm: Number((r.distance / 1000).toFixed(1)),
+                    distanceMeters: Math.round(r.distance),
+                    warnings: [],
+                    isDefault: idx === 0,
+                  };
+                });
+              }
+            }
+          } catch {
+            // Fall through to deterministic fallback below
+          }
+        }
+
+        if (candidates.length === 0) {
+          const isPhoto = state.activePresetId === "photo";
+          const baseKm = isPhoto ? 9.4 : 14.2;
+          const baseMin = isPhoto ? 24 : 26;
+          candidates = [
+            {
+              id: "demo_0",
+              index: 0,
+              description: isPhoto ? "堤頂大道與基隆路" : "主要幹道",
+              title: isPhoto ? "途經 堤頂大道與基隆路" : "建議主要路線（推估）",
+              subtitle: "推估預設路線",
+              durationMin: isPhoto ? 35 : Math.round(baseMin * mult),
+              baseFreeFlowMin: baseMin,
+              distanceKm: baseKm,
+              distanceMeters: Math.round(baseKm * 1000),
+              warnings: [],
+              isDefault: true,
+            },
+            {
+              id: "demo_1",
+              index: 1,
+              description: isPhoto ? "成功橋與松隆路" : "替代平面路線",
+              title: isPhoto ? "途經 成功橋與松隆路" : "替代平面路線（推估）",
+              subtitle: "推估替代路線",
+              durationMin: isPhoto ? 38 : Math.round((baseMin + 4) * mult),
+              baseFreeFlowMin: baseMin + 4,
+              distanceKm: Number((baseKm + 1.6).toFixed(1)),
+              distanceMeters: Math.round((baseKm + 1.6) * 1000),
+              warnings: [],
+              isDefault: false,
+            },
+          ];
+        }
+      }
+
+      state.candidateRoutes = candidates;
+      state.selectedCandidateIndex = 0;
+      state.candidateQueryKey = cacheKey;
+    } catch (err) {
+      state.candidateRoutes = [];
+      el.candidateRoutesHint.textContent = `暫時無法載入建議路線（${err?.message || "請確認 Google Maps 設定"}），仍可直接查詢。`;
+    } finally {
+      state.isFetchingCandidates = false;
+      if (el.refreshRoutesBtn) el.refreshRoutesBtn.disabled = false;
+      renderCandidateRoutes();
+    }
+  }
+
   // Live Google Maps Query (Primary: modern Route.computeRoutes; Fallback: DirectionsService)
-  async function queryWithGoogleMaps({ origin, destination, mode, slots }) {
+  async function queryWithGoogleMaps({ origin, destination, mode, slots, selectedCandidate }) {
     await loadGoogleMapsApi(state.apiKey);
 
     const { adjustedSlots, shiftedToTomorrow } = ensureFutureSlotsForLiveApi(slots);
+    const needAlternatives = Boolean(selectedCandidate && state.candidateRoutes.length > 1);
     let usedLegacyFallback = false;
 
     const queryOneSlot = async (slot) => {
@@ -1157,7 +1514,10 @@
               ? { lat: state.destCoords.lat, lng: state.destCoords.lng }
               : destination,
             travelMode: mode,
-            fields: ["durationMillis", "distanceMeters"],
+            computeAlternativeRoutes: needAlternatives,
+            fields: needAlternatives
+              ? ["description", "durationMillis", "distanceMeters"]
+              : ["durationMillis", "distanceMeters"],
           };
 
           if (mode === "DRIVING" || mode === "TWO_WHEELER") {
@@ -1168,7 +1528,7 @@
           }
 
           const resp = await routesLib.Route.computeRoutes(req);
-          const route = resp?.routes?.[0];
+          const route = pickMatchingRoute(resp?.routes, selectedCandidate);
           if (route && typeof route.durationMillis === "number") {
             const durationMin = Math.max(1, Math.round(route.durationMillis / 60000));
             const distanceKm =
@@ -1203,6 +1563,7 @@
           origin: state.originCoords || origin,
           destination: state.destCoords || destination,
           travelMode: window.google.maps.TravelMode[mode] || window.google.maps.TravelMode.DRIVING,
+          provideRouteAlternatives: needAlternatives,
         };
 
         if (mode === "DRIVING") {
@@ -1217,7 +1578,8 @@
         }
 
         const dirResp = await directionsService.route(request);
-        const leg = dirResp?.routes?.[0]?.legs?.[0];
+        const matchedDirRoute = pickMatchingRoute(dirResp?.routes, selectedCandidate);
+        const leg = matchedDirRoute?.legs?.[0];
         if (!leg) {
           throw new Error("Google Maps 查無此路線，請確認起點與目的地名稱是否正確。");
         }
@@ -1329,9 +1691,11 @@
     return 1.0 + (morningPeak + eveningPeak) * peakScale;
   }
 
-  async function queryWithDemoEngine({ origin, destination, mode, slots }) {
+  async function queryWithDemoEngine({ origin, destination, mode, slots, selectedCandidate }) {
     const photoPreset = PRESETS.photo;
+    const isAltCandidate = Boolean(selectedCandidate && !selectedCandidate.isDefault);
     if (
+      !isAltCandidate &&
       state.activePresetId === "photo" &&
       origin.trim() === photoPreset.origin &&
       destination.trim() === photoPreset.destination &&
@@ -1356,6 +1720,29 @@
       return {
         source: "demo",
         sourceLabel: "範例推估模式（對照示範情境）",
+        shiftedToTomorrow: false,
+        items,
+      };
+    }
+
+    if (selectedCandidate && typeof selectedCandidate.baseFreeFlowMin === "number") {
+      const items = slots.map((slot) => {
+        const mult = estimateTrafficMultiplier(slot.departureDate, mode);
+        const durationMin = Math.max(3, Math.round(selectedCandidate.baseFreeFlowMin * mult));
+        const arrivalMs = slot.departureDate.getTime() + durationMin * 60000;
+        return {
+          ...slot,
+          durationMin,
+          staticMin: Math.max(3, Math.round(selectedCandidate.baseFreeFlowMin)),
+          distanceKm: selectedCandidate.distanceKm,
+          arrivalMs,
+          arrivalLabel: formatTimeHHMM(new Date(arrivalMs)),
+        };
+      });
+
+      return {
+        source: "demo",
+        sourceLabel: "路況推估模式（未連接 Google Maps 金鑰）",
         shiftedToTomorrow: false,
         items,
       };
@@ -1520,7 +1907,8 @@
     el.pipeCountNode.textContent = `${items.length} 個時段的車程`;
 
     const modeInfo = MODE_META[queryMeta.mode] || MODE_META.DRIVING;
-    el.routeSummaryText.textContent = `${queryMeta.origin} 至 ${queryMeta.destination}（${modeInfo.label}）`;
+    const viaSuffix = queryMeta.routeTitle ? `，${queryMeta.routeTitle}` : "";
+    el.routeSummaryText.textContent = `${queryMeta.origin} 至 ${queryMeta.destination}（${modeInfo.label}${viaSuffix}）`;
 
     const nowLabel = formatTimeHHMM(new Date());
     el.lastUpdatedText.textContent = shiftedToTomorrow
@@ -1821,7 +2209,8 @@
     if (target === "route") {
       el.formHeading.textContent = "路線與交通工具";
     } else if (target === "schedule") {
-      el.formHeading.textContent = "出發時間與主動查詢設定";
+      el.formHeading.textContent = "建議路線與出發時間";
+      fetchCandidateRoutes();
     }
 
     el.savedPlacesDrawer.hidden = target !== "places";
@@ -1882,11 +2271,17 @@
     syncStateToUrl();
 
     try {
+      const selectedCandidate = getSelectedCandidateRoute();
       const result = state.apiKey
-        ? await queryWithGoogleMaps({ origin, destination, mode: state.mode, slots })
-        : await queryWithDemoEngine({ origin, destination, mode: state.mode, slots });
+        ? await queryWithGoogleMaps({ origin, destination, mode: state.mode, slots, selectedCandidate })
+        : await queryWithDemoEngine({ origin, destination, mode: state.mode, slots, selectedCandidate });
 
-      renderResult(result, { origin, destination, mode: state.mode });
+      renderResult(result, {
+        origin,
+        destination,
+        mode: state.mode,
+        routeTitle: selectedCandidate?.title || "",
+      });
       configureAutoPolling();
     } catch (err) {
       el.errorMessageBox.textContent =
@@ -1915,6 +2310,7 @@
         const lng = Number(pos.coords.longitude.toFixed(5));
         state.originCoords = { lat, lng };
         state.activePresetId = null;
+        invalidateCandidates();
         el.originInput.value = `${lat}, ${lng}`;
         el.useGpsBtn.disabled = false;
       },
@@ -2041,8 +2437,32 @@
   function bindEvents() {
     el.routeForm.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (state.deviceMode === "mobile" && state.mobileScreen === "route") {
+        goToMobileStep2();
+        return;
+      }
       runQuery({ switchToResultOnMobile: true });
     });
+
+    function goToMobileStep2() {
+      const origin = el.originInput.value.trim();
+      const destination = el.destinationInput.value.trim();
+      if (!origin || !destination) {
+        if (!origin) el.originInput.focus();
+        else el.destinationInput.focus();
+        return;
+      }
+      setMobileScreen("schedule");
+      fetchCandidateRoutes();
+    }
+
+    if (el.mobileNextToStep2Btn) {
+      el.mobileNextToStep2Btn.addEventListener("click", goToMobileStep2);
+    }
+
+    if (el.refreshRoutesBtn) {
+      el.refreshRoutesBtn.addEventListener("click", () => fetchCandidateRoutes({ force: true }));
+    }
 
     if (el.mobileScreenSelect) {
       el.mobileScreenSelect.addEventListener("change", (e) => {
@@ -2084,6 +2504,7 @@
     el.originInput.addEventListener("input", () => {
       state.originCoords = null;
       state.activePresetId = null;
+      invalidateCandidates();
       renderPlaceDropdown("origin");
     });
     el.originInput.addEventListener("blur", () => {
@@ -2096,6 +2517,7 @@
     el.destinationInput.addEventListener("input", () => {
       state.destCoords = null;
       state.activePresetId = null;
+      invalidateCandidates();
       renderPlaceDropdown("destination");
     });
     el.destinationInput.addEventListener("blur", () => {
@@ -2141,13 +2563,18 @@
       state.originCoords = state.destCoords;
       state.destCoords = prevOriginCoords;
       state.activePresetId = null;
+      invalidateCandidates();
+      if (state.deviceMode === "desktop") {
+        fetchCandidateRoutes({ force: true });
+      }
     });
 
     el.modeButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
         setTravelMode(btn.dataset.mode);
+        invalidateCandidates();
         if (state.deviceMode === "desktop" && el.originInput.value.trim() && el.destinationInput.value.trim()) {
-          runQuery();
+          fetchCandidateRoutes({ force: true }).then(() => runQuery());
         }
       });
     });
@@ -2155,7 +2582,13 @@
     document.querySelectorAll("[data-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         applyPreset(btn.dataset.preset, false);
-        runQuery({ switchToResultOnMobile: true });
+        invalidateCandidates();
+        if (state.deviceMode === "mobile") {
+          setMobileScreen("schedule");
+          fetchCandidateRoutes({ force: true });
+        } else {
+          fetchCandidateRoutes({ force: true }).then(() => runQuery());
+        }
       });
     });
 
@@ -2347,6 +2780,7 @@
     }
 
     runQuery({ switchToResultOnMobile: false });
+    fetchCandidateRoutes();
   }
 
   init();
