@@ -918,25 +918,84 @@
     URL.revokeObjectURL(url);
   }
 
-  // Generate the departure time slots the app will actively probe
-  function generateDepartureSlots({ dateStr, timeStr, probeMode, intervalMin, count, customStartStr }) {
+  function getNowMinuteFloor(nowDate = new Date()) {
+    return new Date(
+      nowDate.getFullYear(),
+      nowDate.getMonth(),
+      nowDate.getDate(),
+      nowDate.getHours(),
+      nowDate.getMinutes(),
+      0,
+      0
+    );
+  }
+
+  // Generate the departure time slots the app will actively probe.
+  // Rule:
+  // - Never produce slots before current time (now) when departing now or today.
+  // - If planned time is "now", only show now and future slots.
+  // - If planned time is in the future, allow slots before & after planned time,
+  //   clamped so the earliest slot is never earlier than now.
+  function generateDepartureSlots({
+    dateStr,
+    timeStr,
+    probeMode,
+    intervalMin,
+    count,
+    customStartStr,
+    nowDate = new Date(),
+    allowPastForDemo = false,
+  }) {
     const plannedDate = parseDateTime(dateStr, timeStr);
+    const intervalMs = intervalMin * 60 * 1000;
+    const nowFloorMs = getNowMinuteFloor(nowDate).getTime();
+    const plannedMs = plannedDate.getTime();
     const slots = [];
     let startMs;
+    let clampedByNow = false;
+    let shiftedPastToTomorrow = false;
+
+    const isStrictlyPastToday = !allowPastForDemo && plannedMs < nowFloorMs - 5 * 60 * 1000;
+    const effectivePlannedMs = isStrictlyPastToday ? plannedMs + 24 * 60 * 60 * 1000 : plannedMs;
+    if (isStrictlyPastToday) {
+      shiftedPastToTomorrow = true;
+    }
 
     if (probeMode === "around") {
       const half = Math.floor(count / 2);
-      startMs = plannedDate.getTime() - half * intervalMin * 60 * 1000;
+      if (allowPastForDemo) {
+        startMs = effectivePlannedMs - half * intervalMs;
+      } else {
+        const availableBeforeMs = Math.max(0, effectivePlannedMs - nowFloorMs);
+        const maxBeforeSteps = Math.min(half, Math.floor(availableBeforeMs / intervalMs));
+        if (maxBeforeSteps < half) {
+          clampedByNow = true;
+        }
+        startMs = effectivePlannedMs - maxBeforeSteps * intervalMs;
+        if (startMs < nowFloorMs) {
+          startMs = nowFloorMs;
+          clampedByNow = true;
+        }
+      }
     } else if (probeMode === "custom") {
       const customStart = parseDateTime(dateStr, customStartStr || timeStr);
       startMs = customStart.getTime();
+      if (!allowPastForDemo && startMs < nowFloorMs) {
+        startMs = nowFloorMs;
+        clampedByNow = true;
+      }
     } else {
-      startMs = plannedDate.getTime();
+      // forward
+      startMs = effectivePlannedMs;
+      if (!allowPastForDemo && startMs < nowFloorMs) {
+        startMs = nowFloorMs;
+        clampedByNow = true;
+      }
     }
 
     for (let i = 0; i < count; i += 1) {
-      const dt = new Date(startMs + i * intervalMin * 60 * 1000);
-      const isPlanned = Math.abs(dt.getTime() - plannedDate.getTime()) < 60 * 1000;
+      const dt = new Date(startMs + i * intervalMs);
+      const isPlanned = Math.abs(dt.getTime() - effectivePlannedMs) < 60 * 1000;
       slots.push({
         index: i,
         departureDate: dt,
@@ -945,29 +1004,39 @@
       });
     }
 
-    return { plannedDate, slots };
+    return {
+      plannedDate: new Date(effectivePlannedMs),
+      slots,
+      clampedByNow,
+      shiftedPastToTomorrow,
+    };
   }
 
-  function ensureFutureSlotsForLiveApi(slots) {
-    const nowPlusBuffer = Date.now() + 90 * 1000;
-    const earliest = slots[0]?.departureDate.getTime() || nowPlusBuffer;
-    if (earliest >= nowPlusBuffer) {
-      return { adjustedSlots: slots, shiftedToTomorrow: false };
-    }
-
+  function ensureFutureSlotsForLiveApi(slots, nowMs = Date.now()) {
+    const minApiFutureMs = nowMs + 90 * 1000;
+    const recentToleranceMs = 10 * 60 * 1000;
     const oneDayMs = 24 * 60 * 60 * 1000;
-    const shifted = slots.map((slot) => {
-      let nextMs = slot.departureDate.getTime();
-      while (nextMs < nowPlusBuffer) {
+    let shiftedToTomorrow = false;
+
+    const adjustedSlots = slots.map((slot) => {
+      const t = slot.departureDate.getTime();
+      if (t >= minApiFutureMs) {
+        return { ...slot, queryDate: slot.departureDate };
+      }
+      // Slot is "now" (within 10 min of current time): query immediate live traffic instead of shifting to tomorrow
+      if (nowMs - t <= recentToleranceMs) {
+        return { ...slot, queryDate: new Date(minApiFutureMs) };
+      }
+      // Truly earlier today: shift that slot to tomorrow's same clock time
+      let nextMs = t;
+      while (nextMs < minApiFutureMs) {
         nextMs += oneDayMs;
       }
-      return {
-        ...slot,
-        queryDate: new Date(nextMs),
-      };
+      shiftedToTomorrow = true;
+      return { ...slot, queryDate: new Date(nextMs) };
     });
 
-    return { adjustedSlots: shifted, shiftedToTomorrow: true };
+    return { adjustedSlots, shiftedToTomorrow };
   }
 
   // Sweet-spot departure recommendation engine (exact logic matching reference photo)
@@ -1864,21 +1933,26 @@
     const probeMode = el.probeModeSelect.value;
     el.customStartGroup.hidden = probeMode !== "custom";
 
-    const { plannedDate, slots } = generateDepartureSlots({
+    const allowPastForDemo = !state.apiKey && state.activePresetId === "photo";
+    const { slots, clampedByNow, shiftedPastToTomorrow } = generateDepartureSlots({
       dateStr: el.departureDateInput.value,
       timeStr: el.departureTimeInput.value,
       probeMode,
       intervalMin: Number(el.intervalSelect.value),
       count: Number(el.slotCountSelect.value),
       customStartStr: el.customStartTimeInput.value,
+      allowPastForDemo,
     });
 
     el.probePreview.textContent = `將主動查詢：${slots.map((s) => s.label).join("、")}`;
     el.pipeCountNode.textContent = `${slots.length} 個時段的車程`;
 
-    if (state.apiKey && plannedDate.getTime() < Date.now() - 60000) {
-      el.timeHint.textContent = "所選時間早於目前時刻，即時查詢 Google Maps 時會自動改查明天同時段預測路況。";
+    if (shiftedPastToTomorrow) {
+      el.timeHint.textContent = "所選時間早於目前時刻，將自動查詢明天同時段的前後出發建議。";
       el.timeHint.classList.add("is-warn");
+    } else if (clampedByNow) {
+      el.timeHint.textContent = "已自動略過早於現在的時段，只比較現在之後的出發時間。";
+      el.timeHint.classList.remove("is-warn");
     } else {
       el.timeHint.textContent = "";
       el.timeHint.classList.remove("is-warn");
@@ -2254,6 +2328,7 @@
       setMobileScreen("result");
     }
 
+    const allowPastForDemo = !state.apiKey && state.activePresetId === "photo";
     const { slots } = generateDepartureSlots({
       dateStr: el.departureDateInput.value,
       timeStr: el.departureTimeInput.value,
@@ -2261,6 +2336,7 @@
       intervalMin: Number(el.intervalSelect.value),
       count: Number(el.slotCountSelect.value),
       customStartStr: el.customStartTimeInput.value,
+      allowPastForDemo,
     });
 
     el.loadingTitle.textContent = state.apiKey
@@ -2597,25 +2673,38 @@
         const val = btn.dataset.quickTime;
         const now = new Date();
         if (val === "now") {
-          const rounded = roundUpToInterval(now, 5);
-          el.departureDateInput.value = formatDateInput(rounded);
-          el.departureTimeInput.value = formatTimeHHMM(rounded);
+          const currentMin = getNowMinuteFloor(now);
+          el.departureDateInput.value = formatDateInput(currentMin);
+          el.departureTimeInput.value = formatTimeHHMM(currentMin);
+          el.probeModeSelect.value = "forward";
         } else if (val === "08:00-tomorrow") {
           const tmr = new Date(now.getTime() + 24 * 60 * 60 * 1000);
           el.departureDateInput.value = formatDateInput(tmr);
           el.departureTimeInput.value = "08:00";
+          el.probeModeSelect.value = "around";
         } else {
           el.departureDateInput.value = formatDateInput(now);
           el.departureTimeInput.value = val;
+          el.probeModeSelect.value = "around";
         }
         state.activePresetId = null;
         updateProbePreview();
       });
     });
 
+    [el.departureDateInput, el.departureTimeInput].forEach((input) => {
+      input.addEventListener("change", () => {
+        state.activePresetId = null;
+        if (el.probeModeSelect.value !== "custom") {
+          const picked = parseDateTime(el.departureDateInput.value, el.departureTimeInput.value);
+          const nowFloorMs = getNowMinuteFloor(new Date()).getTime();
+          el.probeModeSelect.value = picked.getTime() > nowFloorMs + 5 * 60 * 1000 ? "around" : "forward";
+        }
+        updateProbePreview();
+      });
+    });
+
     [
-      el.departureDateInput,
-      el.departureTimeInput,
       el.probeModeSelect,
       el.intervalSelect,
       el.slotCountSelect,
