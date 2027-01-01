@@ -1461,13 +1461,14 @@
 
   function updateConnectionUi() {
     const hasKey = Boolean(state.apiKey);
+    const isMobile = state.deviceMode === "mobile";
     el.connectionPill.dataset.mode = hasKey ? "live" : "demo";
     if (state.apiKeySource === "config") {
-      el.connectionPill.textContent = "已連接 Google Maps（站點預設）";
+      el.connectionPill.textContent = isMobile ? "Google Maps 已連線" : "已連接 Google Maps（站點預設）";
     } else if (state.apiKeySource === "local") {
-      el.connectionPill.textContent = "已連接 Google Maps 金鑰";
+      el.connectionPill.textContent = isMobile ? "Google Maps 已連線" : "已連接 Google Maps 金鑰";
     } else {
-      el.connectionPill.textContent = "目前：推估示範模式";
+      el.connectionPill.textContent = isMobile ? "推估示範模式" : "目前：推估示範模式";
     }
     el.apiKeyInput.value = state.apiKeySource === "local" ? state.apiKey : "";
   }
@@ -1771,6 +1772,7 @@
     state.deviceMode = mode;
     document.body.dataset.device = mode;
     updateViewportSizeAttr();
+    updateConnectionUi();
 
     if (el.toggleDeviceModeBtn) {
       el.toggleDeviceModeBtn.textContent = mode === "mobile" ? "切換桌機版介面" : "切換手機版介面";

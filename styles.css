@@ -205,6 +205,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .field-label-row {
@@ -520,16 +521,25 @@
 
 .text-input,
 .select-input {
+  display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   min-height: var(--control-height);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   background-color: var(--color-surface);
   color: var(--color-ink);
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   transition: border-color var(--dur-micro) var(--ease-out),
     background-color var(--dur-micro) var(--ease-out);
+}
+
+input[type="date"].text-input,
+input[type="time"].text-input {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .text-input::placeholder {
@@ -1198,7 +1208,7 @@
   background-color: var(--color-surface-subtle);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .drawer-actions {
@@ -1266,10 +1276,26 @@ body[data-device="mobile"] .brand-name {
 body[data-device="mobile"] .connection-pill {
   padding: var(--space-1) var(--space-2);
   font-size: var(--text-xs);
-  max-width: 170px;
+  max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+body[data-device="mobile"] .text-input,
+body[data-device="mobile"] .select-input {
+  font-size: var(--text-base);
+}
+
+body[data-device="mobile"] .drawer-panel {
+  position: static;
+  width: calc(100% - var(--space-6));
+  max-width: calc(var(--container-mobile-max) - var(--space-6));
+  margin: var(--space-3) auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
 }
 
 body[data-device="mobile"] .desktop-only-btn,
@@ -1374,17 +1400,6 @@ body[data-device="mobile"][data-mobile-screen="settings"] .app-shell {
 /* Inline full-screen presentation for Places & Settings on mobile */
 body[data-device="mobile"] .drawer-backdrop {
   display: none;
-}
-
-body[data-device="mobile"] .drawer-panel {
-  position: static;
-  width: calc(100% - var(--space-6));
-  max-width: calc(var(--container-mobile-max) - var(--space-6));
-  margin: var(--space-3) auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  overflow: visible;
 }
 
 body[data-device="mobile"] .drawer-header {
