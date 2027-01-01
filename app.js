@@ -5,6 +5,7 @@
   const STORAGE_KEY_PLACES = "w2l_saved_places_v1";
   const LEGACY_KEY_API = "mygooglemap_gmaps_api_key_v1";
   const LEGACY_KEY_PLACES = "mygooglemap_saved_places_v1";
+  const SESSION_KEY_DEVICE = "w2l_device_override_v1";
 
   const MODE_META = {
     DRIVING: {
@@ -98,6 +99,10 @@
     openSavedPlacesBtn: document.getElementById("openSavedPlacesBtn"),
     savedPlacesBtnLabel: document.getElementById("savedPlacesBtnLabel"),
     openSettingsBtn: document.getElementById("openSettingsBtn"),
+    mobileScreenSelect: document.getElementById("mobileScreenSelect"),
+    formHeading: document.getElementById("formHeading"),
+    deviceModeIndicator: document.getElementById("deviceModeIndicator"),
+    toggleDeviceModeBtn: document.getElementById("toggleDeviceModeBtn"),
     footerSettingsBtn: document.getElementById("footerSettingsBtn"),
     noticeOpenSettingsBtn: document.getElementById("noticeOpenSettingsBtn"),
     errorOpenSettingsBtn: document.getElementById("errorOpenSettingsBtn"),
@@ -203,6 +208,9 @@
     pollRemainingSec: 0,
     pollPaused: false,
     activeDrawer: null, // null | "settings" | "saved"
+    deviceMode: "desktop", // "desktop" | "mobile"
+    deviceOverride: null, // null | "desktop" | "mobile"
+    mobileScreen: "route", // "route" | "schedule" | "result" | "places" | "settings"
     lastFocusedBeforeDrawer: null,
     clearConfirmTimer: null,
     clearConfirmArmed: false,
@@ -711,6 +719,10 @@
       (state.savedPlaces.work.trim() ? 1 : 0);
 
     el.savedPlacesBtnLabel.textContent = total > 0 ? `我的地點 (${total})` : "我的地點";
+    const mobilePlacesOption = el.mobileScreenSelect?.querySelector('option[value="places"]');
+    if (mobilePlacesOption) {
+      mobilePlacesOption.textContent = total > 0 ? `4. 我的地點與收藏管理 (${total})` : "4. 我的地點與收藏管理";
+    }
     el.savedCountText.textContent = `${state.savedPlaces.items.length} 筆收藏地點`;
     el.homeAddressInput.value = state.savedPlaces.home;
     el.workAddressInput.value = state.savedPlaces.work;
@@ -785,7 +797,11 @@
       asOriginBtn.textContent = "起點";
       asOriginBtn.addEventListener("click", () => {
         applyPlaceToField("origin", { ...item, queryValue: item.address || item.name });
-        closeActiveDrawer();
+        if (state.deviceMode === "mobile") {
+          setMobileScreen("route");
+        } else {
+          closeActiveDrawer();
+        }
       });
 
       const asDestBtn = document.createElement("button");
@@ -794,7 +810,11 @@
       asDestBtn.textContent = "終點";
       asDestBtn.addEventListener("click", () => {
         applyPlaceToField("destination", { ...item, queryValue: item.address || item.name });
-        closeActiveDrawer();
+        if (state.deviceMode === "mobile") {
+          setMobileScreen("route");
+        } else {
+          closeActiveDrawer();
+        }
       });
 
       const delBtn = document.createElement("button");
@@ -1724,13 +1744,97 @@
     }, 1000);
   }
 
+  // Device Detection & Mobile Single-Screen Switcher
+  function detectAutoDevice() {
+    const narrow = window.matchMedia("(max-width: 768px)").matches;
+    const uaMobile = /Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(navigator.userAgent);
+    const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    if (narrow || (uaMobile && window.innerWidth <= 920) || (coarsePointer && window.innerWidth <= 820)) {
+      return "mobile";
+    }
+    return "desktop";
+  }
+
+  function applyDeviceMode(mode) {
+    const prev = state.deviceMode;
+    state.deviceMode = mode;
+    document.body.dataset.device = mode;
+
+    if (el.toggleDeviceModeBtn) {
+      el.toggleDeviceModeBtn.textContent = mode === "mobile" ? "切換桌機版介面" : "切換手機版介面";
+    }
+    if (el.deviceModeIndicator) {
+      el.deviceModeIndicator.textContent =
+        mode === "mobile"
+          ? "目前為手機版單畫面介面，可使用上方下拉選單切換功能。"
+          : "目前為桌機版雙欄介面，API 金鑰僅保存在你的瀏覽器本機。";
+    }
+
+    if (mode === "mobile") {
+      // If a desktop drawer was open, map it cleanly into mobile screen
+      if (state.activeDrawer === "places" || state.activeDrawer === "saved") {
+        state.mobileScreen = "places";
+      } else if (state.activeDrawer === "settings") {
+        state.mobileScreen = "settings";
+      }
+      state.activeDrawer = null;
+      el.drawerBackdrop.hidden = true;
+      setMobileScreen(state.mobileScreen, false);
+    } else if (prev === "mobile") {
+      // Returning to desktop: reset inline mobile panels back to hidden drawers
+      el.settingsDrawer.hidden = true;
+      el.savedPlacesDrawer.hidden = true;
+      el.drawerBackdrop.hidden = true;
+      el.formHeading.textContent = "路線與查詢條件";
+    }
+  }
+
+  function setMobileScreen(screen, shouldScrollTop = true) {
+    const valid = ["route", "schedule", "result", "places", "settings"];
+    const target = valid.includes(screen) ? screen : "route";
+    state.mobileScreen = target;
+    document.body.dataset.mobileScreen = target;
+
+    if (el.mobileScreenSelect && el.mobileScreenSelect.value !== target) {
+      el.mobileScreenSelect.value = target;
+    }
+
+    if (state.deviceMode !== "mobile") {
+      return;
+    }
+
+    if (target === "route") {
+      el.formHeading.textContent = "路線與交通工具";
+    } else if (target === "schedule") {
+      el.formHeading.textContent = "出發時間與主動查詢設定";
+    }
+
+    el.savedPlacesDrawer.hidden = target !== "places";
+    el.settingsDrawer.hidden = target !== "settings";
+    el.drawerBackdrop.hidden = true;
+
+    if (target === "places") {
+      updateSavedPlacesUi();
+    } else if (target === "settings") {
+      el.apiKeyInput.value = state.apiKeySource === "local" ? state.apiKey : "";
+    }
+
+    if (shouldScrollTop) {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  }
+
   // Main Query Runner
-  async function runQuery() {
+  async function runQuery({ switchToResultOnMobile = false } = {}) {
     const origin = el.originInput.value.trim();
     const destination = el.destinationInput.value.trim();
 
     if (!origin || !destination) {
-      setPanelState("empty");
+      if (state.deviceMode === "mobile") {
+        setMobileScreen("route");
+      } else {
+        setPanelState("empty");
+      }
       if (!origin) el.originInput.focus();
       else el.destinationInput.focus();
       return;
@@ -1741,6 +1845,10 @@
     el.submitBtn.disabled = true;
     el.submitBtnLabel.textContent = "正在查詢多時段路況...";
     closePlaceDropdowns();
+
+    if (switchToResultOnMobile && state.deviceMode === "mobile") {
+      setMobileScreen("result");
+    }
 
     const { slots } = generateDepartureSlots({
       dateStr: el.departureDateInput.value,
@@ -1804,27 +1912,41 @@
     );
   }
 
-  // Drawer Management (Settings & Saved Places share backdrop cleanly)
+  // Drawer Management (Desktop: slide-over dialog; Mobile: inline single screen)
   function openSettingsDrawer() {
-    state.lastFocusedBeforeDrawer = document.activeElement;
-    state.activeDrawer = "settings";
-    el.savedPlacesDrawer.hidden = true;
     el.keyStatusMsg.textContent = "";
     el.keyStatusMsg.className = "key-status-msg";
     el.apiKeyInput.value = state.apiKeySource === "local" ? state.apiKey : "";
+
+    if (state.deviceMode === "mobile") {
+      setMobileScreen("settings");
+      return;
+    }
+
+    state.lastFocusedBeforeDrawer = document.activeElement;
+    state.activeDrawer = "settings";
+    el.savedPlacesDrawer.hidden = true;
     el.drawerBackdrop.hidden = false;
     el.settingsDrawer.hidden = false;
     el.apiKeyInput.focus();
   }
 
   function openSavedDrawer(focusField = null) {
-    state.lastFocusedBeforeDrawer = document.activeElement;
-    state.activeDrawer = "saved";
-    el.settingsDrawer.hidden = true;
     el.homeWorkStatusMsg.textContent = "";
     el.importStatusMsg.textContent = "";
     el.addPlaceStatusMsg.textContent = "";
     updateSavedPlacesUi();
+
+    if (state.deviceMode === "mobile") {
+      setMobileScreen("places");
+      if (focusField === "home") el.homeAddressInput.focus();
+      else if (focusField === "work") el.workAddressInput.focus();
+      return;
+    }
+
+    state.lastFocusedBeforeDrawer = document.activeElement;
+    state.activeDrawer = "saved";
+    el.settingsDrawer.hidden = true;
     el.drawerBackdrop.hidden = false;
     el.savedPlacesDrawer.hidden = false;
 
@@ -1838,6 +1960,10 @@
   }
 
   function closeActiveDrawer() {
+    if (state.deviceMode === "mobile") {
+      setMobileScreen("route");
+      return;
+    }
     state.activeDrawer = null;
     el.drawerBackdrop.hidden = true;
     el.settingsDrawer.hidden = true;
@@ -1868,8 +1994,12 @@
       el.keyStatusMsg.textContent = "已儲存並載入 Google Maps，正在以即時路況重新查詢。";
       el.keyStatusMsg.className = "key-status-msg is-ok";
       window.setTimeout(() => {
-        closeActiveDrawer();
-        runQuery();
+        if (state.deviceMode === "mobile") {
+          setMobileScreen("result");
+        } else {
+          closeActiveDrawer();
+        }
+        runQuery({ switchToResultOnMobile: true });
       }, 450);
     } catch (err) {
       el.keyStatusMsg.textContent = err?.message || "無法載入 Google Maps API，請檢查金鑰與網域限制。";
@@ -1896,8 +2026,39 @@
   function bindEvents() {
     el.routeForm.addEventListener("submit", (e) => {
       e.preventDefault();
-      runQuery();
+      runQuery({ switchToResultOnMobile: true });
     });
+
+    if (el.mobileScreenSelect) {
+      el.mobileScreenSelect.addEventListener("change", (e) => {
+        setMobileScreen(e.target.value);
+      });
+    }
+
+    document.querySelectorAll("[data-go-screen]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setMobileScreen(btn.dataset.goScreen);
+      });
+    });
+
+    if (el.toggleDeviceModeBtn) {
+      el.toggleDeviceModeBtn.addEventListener("click", () => {
+        const next = state.deviceMode === "mobile" ? "desktop" : "mobile";
+        state.deviceOverride = next;
+        sessionStorage.setItem(SESSION_KEY_DEVICE, next);
+        applyDeviceMode(next);
+      });
+    }
+
+    const mqMobile = window.matchMedia("(max-width: 768px)");
+    const onViewportChange = () => {
+      if (!state.deviceOverride) {
+        applyDeviceMode(detectAutoDevice());
+      }
+    };
+    if (typeof mqMobile.addEventListener === "function") {
+      mqMobile.addEventListener("change", onViewportChange);
+    }
 
     el.originInput.addEventListener("focus", () => renderPlaceDropdown("origin"));
     el.originInput.addEventListener("input", () => {
@@ -1965,14 +2126,17 @@
     el.modeButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
         setTravelMode(btn.dataset.mode);
-        if (el.originInput.value.trim() && el.destinationInput.value.trim()) {
+        if (state.deviceMode === "desktop" && el.originInput.value.trim() && el.destinationInput.value.trim()) {
           runQuery();
         }
       });
     });
 
     document.querySelectorAll("[data-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => applyPreset(btn.dataset.preset, true));
+      btn.addEventListener("click", () => {
+        applyPreset(btn.dataset.preset, false);
+        runQuery({ switchToResultOnMobile: true });
+      });
     });
 
     document.querySelectorAll("[data-quick-time]").forEach((btn) => {
@@ -2144,7 +2308,17 @@
     updateConnectionUi();
     updateSavedPlacesUi();
     bindEvents();
+
+    const params = new URLSearchParams(window.location.search);
+    const hasUrlRoute = params.has("from") || params.has("to");
     loadStateFromUrlOrDefaults();
+
+    const savedOverride = sessionStorage.getItem(SESSION_KEY_DEVICE);
+    if (savedOverride === "mobile" || savedOverride === "desktop") {
+      state.deviceOverride = savedOverride;
+    }
+    state.mobileScreen = hasUrlRoute ? "result" : "route";
+    applyDeviceMode(state.deviceOverride || detectAutoDevice());
 
     if (state.apiKey) {
       loadGoogleMapsApi(state.apiKey).catch(() => {
@@ -2152,7 +2326,7 @@
       });
     }
 
-    runQuery();
+    runQuery({ switchToResultOnMobile: false });
   }
 
   init();

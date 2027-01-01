@@ -1221,6 +1221,166 @@
   color: var(--color-status-error-ink);
 }
 
+/* Mobile view dropdown navigation (hidden on desktop) */
+.mobile-nav-bar {
+  display: none;
+}
+
+.mobile-preset-row,
+.mobile-step-actions,
+.mobile-only-btn {
+  display: none;
+}
+
+.form-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.footer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+/* Mobile single-screen layout driven by device detection */
+body[data-device="mobile"] .topbar-inner {
+  padding: var(--space-2) var(--space-4);
+}
+
+body[data-device="mobile"] .desktop-only-btn,
+body[data-device="mobile"] .desktop-only-divider,
+body[data-device="mobile"] .page-intro {
+  display: none;
+}
+
+body[data-device="mobile"] .mobile-nav-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
+body[data-device="mobile"] .mobile-nav-label {
+  flex-shrink: 0;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
+body[data-device="mobile"] .mobile-nav-select {
+  min-height: 44px;
+  font-weight: 600;
+  border-color: var(--color-border-accent);
+  background-color: var(--color-surface-tint);
+  color: var(--color-ink);
+}
+
+body[data-device="mobile"] .app-shell {
+  padding: var(--space-4) var(--space-4) var(--space-6);
+}
+
+body[data-device="mobile"] .workspace-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+body[data-device="mobile"] .panel,
+body[data-device="mobile"] .result-panel {
+  padding: var(--space-4);
+}
+
+body[data-device="mobile"] .mobile-preset-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+body[data-device="mobile"] .mobile-step-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+body[data-device="mobile"] .mobile-only-btn {
+  display: inline-flex;
+}
+
+/* Single-screen visibility rules on mobile */
+body[data-device="mobile"][data-mobile-screen="route"] .form-pane[data-pane="schedule"],
+body[data-device="mobile"][data-mobile-screen="route"] .result-panel {
+  display: none;
+}
+
+body[data-device="mobile"][data-mobile-screen="schedule"] .form-pane[data-pane="route"],
+body[data-device="mobile"][data-mobile-screen="schedule"] .result-panel {
+  display: none;
+}
+
+body[data-device="mobile"][data-mobile-screen="result"] .form-panel {
+  display: none;
+}
+
+body[data-device="mobile"][data-mobile-screen="places"] .app-shell,
+body[data-device="mobile"][data-mobile-screen="settings"] .app-shell {
+  display: none;
+}
+
+/* Inline full-screen presentation for Places & Settings on mobile */
+body[data-device="mobile"] .drawer-backdrop {
+  display: none;
+}
+
+body[data-device="mobile"] .drawer-panel {
+  position: static;
+  width: auto;
+  max-width: var(--container-max);
+  margin: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: visible;
+}
+
+body[data-device="mobile"] .drawer-header {
+  padding: var(--space-4);
+}
+
+body[data-device="mobile"] .drawer-body {
+  padding: var(--space-4);
+}
+
+body[data-device="mobile"] #closeSettingsBtn,
+body[data-device="mobile"] #closeSavedPlacesBtn {
+  display: none;
+}
+
+body[data-device="mobile"] .pipeline-strip {
+  gap: var(--space-1);
+}
+
+body[data-device="mobile"] .pipeline-node {
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+
+body[data-device="mobile"] .pipeline-node.is-accent {
+  padding-inline: var(--space-3);
+}
+
+body[data-device="mobile"] .recommendation-headline {
+  font-size: var(--text-lg);
+}
+
+body[data-device="mobile"] .app-footer {
+  padding: var(--space-3) var(--space-4) var(--space-6);
+}
+
 /* Footer */
 .app-footer {
   max-width: var(--container-max);
