@@ -221,6 +221,12 @@
     selectedCandidateIndex: 0,
     candidateQueryKey: "",
     isFetchingCandidates: false,
+    placesSessionToken: null,
+    remoteSearchTimers: { origin: null, destination: null },
+    remoteSearchSeq: { origin: 0, destination: 0 },
+    remoteSuggestions: { origin: [], destination: [] },
+    remoteSearchLoading: { origin: false, destination: false },
+    remoteSearchNotice: { origin: "", destination: "" },
     lastFocusedBeforeDrawer: null,
     clearConfirmTimer: null,
     clearConfirmArmed: false,
@@ -654,15 +660,11 @@
   function renderPlaceDropdown(target) {
     const inputEl = target === "origin" ? el.originInput : el.destinationInput;
     const dropEl = target === "origin" ? el.originDropdown : el.destinationDropdown;
-    const query = inputEl.value.trim().toLowerCase();
+    const rawQuery = inputEl.value.trim();
+    const query = rawQuery.toLowerCase();
     const allOptions = getAllPickerOptions();
 
-    if (allOptions.length === 0) {
-      dropEl.hidden = true;
-      return;
-    }
-
-    const filtered = query
+    const filteredSaved = query
       ? allOptions.filter(
           (opt) =>
             opt.name.toLowerCase().includes(query) ||
@@ -671,61 +673,342 @@
         )
       : allOptions;
 
-    if (filtered.length === 0) {
+    const remoteList = rawQuery.length >= 1 ? state.remoteSuggestions[target] || [] : [];
+    const isRemoteLoading = rawQuery.length >= 1 && Boolean(state.remoteSearchLoading[target]);
+    const remoteNotice = rawQuery.length >= 1 ? state.remoteSearchNotice[target] || "" : "";
+
+    if (filteredSaved.length === 0 && remoteList.length === 0 && !isRemoteLoading && !remoteNotice) {
       dropEl.hidden = true;
       return;
     }
 
     dropEl.innerHTML = "";
-    const header = document.createElement("div");
-    header.className = "place-dropdown-header";
-    const headerText = document.createElement("span");
-    headerText.textContent = `從我的收藏帶入（${filtered.length} 筆）`;
-    const manageBtn = document.createElement("button");
-    manageBtn.type = "button";
-    manageBtn.className = "text-link-btn";
-    manageBtn.textContent = "管理收藏";
-    manageBtn.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      closePlaceDropdowns();
-      openSavedDrawer();
-    });
-    header.append(headerText, manageBtn);
-    dropEl.appendChild(header);
 
-    filtered.slice(0, 12).forEach((opt) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "place-option";
-      btn.setAttribute("role", "option");
+    // 1. Live Google Maps / Map Keyword Suggestions (shown first when typing!)
+    if (rawQuery.length >= 1 && (remoteList.length > 0 || isRemoteLoading || remoteNotice)) {
+      const secHeader = document.createElement("div");
+      secHeader.className = "place-dropdown-section";
+      secHeader.textContent = state.apiKey ? "Google 地圖搜尋建議" : "地點關鍵字搜尋建議";
+      dropEl.appendChild(secHeader);
 
-      const main = document.createElement("span");
-      main.className = "place-option-main";
-      const nameSpan = document.createElement("span");
-      nameSpan.className = "place-option-name";
-      nameSpan.textContent = opt.name;
-      main.appendChild(nameSpan);
-
-      if (opt.address && opt.address !== opt.name) {
-        const subSpan = document.createElement("span");
-        subSpan.className = "place-option-sub";
-        subSpan.textContent = opt.address;
-        main.appendChild(subSpan);
+      if (isRemoteLoading && remoteList.length === 0) {
+        const loadingNote = document.createElement("div");
+        loadingNote.className = "place-dropdown-note";
+        loadingNote.textContent = `正在搜尋「${rawQuery}」相關地點...`;
+        dropEl.appendChild(loadingNote);
       }
 
-      const badge = document.createElement("span");
-      badge.className = opt.isPinned ? "place-badge is-pinned" : "place-badge";
-      badge.textContent = opt.listName || "常用";
+      remoteList.forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "place-option";
+        btn.setAttribute("role", "option");
 
-      btn.append(main, badge);
-      btn.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        applyPlaceToField(target, opt);
+        const main = document.createElement("span");
+        main.className = "place-option-main";
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "place-option-name";
+        nameSpan.textContent = item.mainText;
+        main.appendChild(nameSpan);
+
+        if (item.secondaryText) {
+          const subSpan = document.createElement("span");
+          subSpan.className = "place-option-sub";
+          subSpan.textContent = item.secondaryText;
+          main.appendChild(subSpan);
+        }
+
+        const badge = document.createElement("span");
+        badge.className = "place-badge";
+        badge.textContent = item.sourceBadge || "地圖";
+
+        btn.append(main, badge);
+        btn.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          selectRemoteSuggestion(target, item);
+        });
+        dropEl.appendChild(btn);
       });
-      dropEl.appendChild(btn);
-    });
+
+      if (remoteNotice) {
+        const noteEl = document.createElement("div");
+        noteEl.className = "place-dropdown-note";
+        noteEl.textContent = remoteNotice;
+        dropEl.appendChild(noteEl);
+      }
+    }
+
+    // 2. Saved Places (Home, Work, Imported Google Maps Favorites)
+    if (filteredSaved.length > 0) {
+      const header = document.createElement("div");
+      header.className = "place-dropdown-header";
+      const headerText = document.createElement("span");
+      headerText.textContent = `從我的收藏帶入（${filteredSaved.length} 筆）`;
+      const manageBtn = document.createElement("button");
+      manageBtn.type = "button";
+      manageBtn.className = "text-link-btn";
+      manageBtn.textContent = "管理收藏";
+      manageBtn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        closePlaceDropdowns();
+        openSavedDrawer();
+      });
+      header.append(headerText, manageBtn);
+      dropEl.appendChild(header);
+
+      filteredSaved.slice(0, 8).forEach((opt) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "place-option";
+        btn.setAttribute("role", "option");
+
+        const main = document.createElement("span");
+        main.className = "place-option-main";
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "place-option-name";
+        nameSpan.textContent = opt.name;
+        main.appendChild(nameSpan);
+
+        if (opt.address && opt.address !== opt.name) {
+          const subSpan = document.createElement("span");
+          subSpan.className = "place-option-sub";
+          subSpan.textContent = opt.address;
+          main.appendChild(subSpan);
+        }
+
+        const badge = document.createElement("span");
+        badge.className = opt.isPinned ? "place-badge is-pinned" : "place-badge";
+        badge.textContent = opt.listName || "常用";
+
+        btn.append(main, badge);
+        btn.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          applyPlaceToField(target, opt);
+        });
+        dropEl.appendChild(btn);
+      });
+    }
 
     dropEl.hidden = false;
+  }
+
+  async function selectRemoteSuggestion(target, item) {
+    const inputEl = target === "origin" ? el.originInput : el.destinationInput;
+    const displayLabel = item.fullText || item.mainText;
+    inputEl.value = displayLabel;
+    state.activePresetId = null;
+    invalidateCandidates();
+    updateClearButtons();
+    closePlaceDropdowns();
+
+    // If coordinates are already present (OSM fallback)
+    if (typeof item.lat === "number" && typeof item.lng === "number") {
+      if (target === "origin") state.originCoords = { lat: item.lat, lng: item.lng };
+      else state.destCoords = { lat: item.lat, lng: item.lng };
+      return;
+    }
+
+    // Resolve exact Place details & coordinates via Places API (New)
+    if (item.placePrediction && typeof item.placePrediction.toPlace === "function") {
+      try {
+        const place = item.placePrediction.toPlace();
+        await place.fetchFields({ fields: ["displayName", "formattedAddress", "location"] });
+        state.placesSessionToken = null; // Consume session token per Google billing guidelines
+        const name = place.displayName || item.mainText;
+        const addr = place.formattedAddress || "";
+        inputEl.value = addr && !addr.includes(name) ? `${name} ${addr}` : name || addr || displayLabel;
+        if (place.location) {
+          const loc = typeof place.location.toJSON === "function" ? place.location.toJSON() : {
+            lat: typeof place.location.lat === "function" ? place.location.lat() : place.location.lat,
+            lng: typeof place.location.lng === "function" ? place.location.lng() : place.location.lng,
+          };
+          if (typeof loc.lat === "number" && typeof loc.lng === "number") {
+            if (target === "origin") state.originCoords = { lat: loc.lat, lng: loc.lng };
+            else state.destCoords = { lat: loc.lat, lng: loc.lng };
+          }
+        }
+        invalidateCandidates();
+        updateClearButtons();
+      } catch {
+        // Keep the displayLabel already written to input
+      }
+      return;
+    }
+
+    // Legacy PlacesService fallback if item came from AutocompleteService
+    if (item.placeId && window.google?.maps?.places?.PlacesService) {
+      try {
+        const svc = new window.google.maps.places.PlacesService(document.createElement("div"));
+        svc.getDetails({ placeId: item.placeId, fields: ["name", "formatted_address", "geometry"] }, (res, status) => {
+          if (status === "OK" && res?.geometry?.location) {
+            const loc = { lat: res.geometry.location.lat(), lng: res.geometry.location.lng() };
+            if (target === "origin") state.originCoords = loc;
+            else state.destCoords = loc;
+            invalidateCandidates();
+          }
+        });
+      } catch {
+        // Keep text value
+      }
+    }
+  }
+
+  function scheduleRemotePlaceSearch(target) {
+    const inputEl = target === "origin" ? el.originInput : el.destinationInput;
+    const query = inputEl.value.trim();
+
+    if (state.remoteSearchTimers[target]) {
+      window.clearTimeout(state.remoteSearchTimers[target]);
+      state.remoteSearchTimers[target] = null;
+    }
+
+    // Need at least 1 CJK char or 2 ASCII chars to trigger live search
+    const hasCjk = /[\u4e00-\u9fff]/.test(query);
+    if (!query || (!hasCjk && query.length < 2)) {
+      state.remoteSuggestions[target] = [];
+      state.remoteSearchLoading[target] = false;
+      state.remoteSearchNotice[target] = "";
+      renderPlaceDropdown(target);
+      return;
+    }
+
+    state.remoteSearchLoading[target] = true;
+    state.remoteSearchNotice[target] = "";
+    renderPlaceDropdown(target);
+
+    state.remoteSearchTimers[target] = window.setTimeout(() => {
+      fetchRemotePlaceSuggestions(target, query);
+    }, 220);
+  }
+
+  async function fetchRemotePlaceSuggestions(target, query) {
+    const seq = ++state.remoteSearchSeq[target];
+    let suggestions = [];
+    let notice = "";
+
+    // 1. Primary: Google Maps Places API (New) — AutocompleteSuggestion.fetchAutocompleteSuggestions
+    if (state.apiKey) {
+      let googleWorked = false;
+      let googleDenied = false;
+
+      try {
+        await loadGoogleMapsApi(state.apiKey);
+        const placesLib = await window.google.maps.importLibrary("places");
+
+        if (placesLib?.AutocompleteSuggestion && typeof placesLib.AutocompleteSuggestion.fetchAutocompleteSuggestions === "function") {
+          if (!state.placesSessionToken && placesLib.AutocompleteSessionToken) {
+            state.placesSessionToken = new placesLib.AutocompleteSessionToken();
+          }
+
+          const req = {
+            input: query,
+            language: "zh-TW",
+            region: "tw",
+          };
+          if (state.placesSessionToken) {
+            req.sessionToken = state.placesSessionToken;
+          }
+
+          const resp = await placesLib.AutocompleteSuggestion.fetchAutocompleteSuggestions(req);
+          if (Array.isArray(resp?.suggestions)) {
+            suggestions = resp.suggestions
+              .filter((s) => s && s.placePrediction)
+              .slice(0, 6)
+              .map((s) => {
+                const pred = s.placePrediction;
+                const mainText = pred.mainText?.text || pred.text?.text || pred.text?.toString() || "";
+                const secondaryText = pred.secondaryText?.text || "";
+                return {
+                  mainText,
+                  secondaryText,
+                  fullText: mainText,
+                  placePrediction: pred,
+                  sourceBadge: "Google 地圖",
+                };
+              });
+            googleWorked = true;
+          }
+        }
+      } catch (err) {
+        const msg = String(err?.message || err || "");
+        if (/not enabled|denied|403|blocked|permission|legacy/i.test(msg)) {
+          googleDenied = true;
+        }
+      }
+
+      // 2. Fallback: Legacy Google AutocompleteService if Places API (Legacy) is enabled instead
+      if (!googleWorked && window.google?.maps?.places?.AutocompleteService) {
+        try {
+          const svc = new window.google.maps.places.AutocompleteService();
+          const preds = await new Promise((resolve) => {
+            svc.getPlacePredictions(
+              { input: query, componentRestrictions: { country: "tw" } },
+              (list, status) => {
+                if (status === "OK" && Array.isArray(list)) resolve(list);
+                else resolve(null);
+              }
+            );
+          });
+          if (Array.isArray(preds)) {
+            suggestions = preds.slice(0, 6).map((p) => ({
+              mainText: p.structured_formatting?.main_text || p.description,
+              secondaryText: p.structured_formatting?.secondary_text || "",
+              fullText: p.description,
+              placeId: p.place_id,
+              sourceBadge: "Google 地圖",
+            }));
+            googleWorked = true;
+          }
+        } catch {
+          // Proceed to OSM fallback below
+        }
+      }
+
+      if (!googleWorked && googleDenied) {
+        notice = "提示：若要顯示完整 Google 商家關鍵字建議，請在 Google Cloud 啟用「Places API (New)」（目前先以公開地圖補全）。";
+      }
+    }
+
+    // 3. Fallback: OpenStreetMap Nominatim Taiwan search (works even without Places API!)
+    if (suggestions.length === 0) {
+      try {
+        const url =
+          `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=tw&accept-language=zh-TW&q=${encodeURIComponent(query)}`;
+        const resp = await fetch(url, { headers: { Accept: "application/json" } });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (Array.isArray(data)) {
+            suggestions = data.map((d) => {
+              const parts = (d.display_name || "").split(",").map((p) => p.trim());
+              const mainText = d.name || parts[0] || query;
+              const secondaryText = parts.slice(1, 4).join(" ");
+              return {
+                mainText,
+                secondaryText,
+                fullText: mainText,
+                lat: parseFloat(d.lat),
+                lng: parseFloat(d.lon),
+                sourceBadge: "地點建議",
+              };
+            });
+          }
+        }
+      } catch {
+        // Silently ignore offline errors
+      }
+    }
+
+    // Discard stale out-of-order response
+    if (seq !== state.remoteSearchSeq[target]) return;
+
+    state.remoteSuggestions[target] = suggestions;
+    state.remoteSearchLoading[target] = false;
+    state.remoteSearchNotice[target] = notice;
+
+    const inputEl = target === "origin" ? el.originInput : el.destinationInput;
+    if (document.activeElement === inputEl) {
+      renderPlaceDropdown(target);
+    }
   }
 
   function closePlaceDropdowns() {
@@ -1205,28 +1488,7 @@
   }
 
   function setupPlacesAutocomplete() {
-    try {
-      if (!window.google?.maps?.places?.Autocomplete) {
-        return;
-      }
-      const opts = { fields: ["formatted_address", "name", "geometry"] };
-      const originAuto = new window.google.maps.places.Autocomplete(el.originInput, opts);
-      originAuto.addListener("place_changed", () => {
-        state.originCoords = null;
-        state.activePresetId = null;
-        invalidateCandidates();
-        updateClearButtons();
-      });
-      const destAuto = new window.google.maps.places.Autocomplete(el.destinationInput, opts);
-      destAuto.addListener("place_changed", () => {
-        state.destCoords = null;
-        state.activePresetId = null;
-        invalidateCandidates();
-        updateClearButtons();
-      });
-    } catch {
-      // Places API is optional
-    }
+    // Handled via modern Places API (New) AutocompleteSuggestion inside unified dropdown
   }
 
   // Candidate Route Selector (Google Maps alternative routes on Step 2 / Desktop)
@@ -2602,11 +2864,12 @@
       invalidateCandidates();
       updateClearButtons();
       renderPlaceDropdown("origin");
+      scheduleRemotePlaceSearch("origin");
     });
     el.originInput.addEventListener("blur", () => {
       window.setTimeout(() => {
         el.originDropdown.hidden = true;
-      }, 140);
+      }, 160);
     });
 
     el.destinationInput.addEventListener("focus", () => renderPlaceDropdown("destination"));
@@ -2616,6 +2879,12 @@
       invalidateCandidates();
       updateClearButtons();
       renderPlaceDropdown("destination");
+      scheduleRemotePlaceSearch("destination");
+    });
+    el.destinationInput.addEventListener("blur", () => {
+      window.setTimeout(() => {
+        el.destinationDropdown.hidden = true;
+      }, 160);
     });
 
     if (el.clearOriginBtn) {
@@ -2623,6 +2892,8 @@
         el.originInput.value = "";
         state.originCoords = null;
         state.activePresetId = null;
+        state.remoteSuggestions.origin = [];
+        state.remoteSearchNotice.origin = "";
         invalidateCandidates();
         updateClearButtons();
         el.originInput.focus();
@@ -2635,6 +2906,8 @@
         el.destinationInput.value = "";
         state.destCoords = null;
         state.activePresetId = null;
+        state.remoteSuggestions.destination = [];
+        state.remoteSearchNotice.destination = "";
         invalidateCandidates();
         updateClearButtons();
         el.destinationInput.focus();
