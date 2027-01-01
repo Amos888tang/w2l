@@ -102,6 +102,9 @@
     mobileScreenSelect: document.getElementById("mobileScreenSelect"),
     mobileNextToStep2Btn: document.getElementById("mobileNextToStep2Btn"),
     refreshRoutesBtn: document.getElementById("refreshRoutesBtn"),
+    routeAvoidRow: document.getElementById("routeAvoidRow"),
+    avoidTollsCheckbox: document.getElementById("avoidTollsCheckbox"),
+    avoidHighwaysCheckbox: document.getElementById("avoidHighwaysCheckbox"),
     candidateRoutesHint: document.getElementById("candidateRoutesHint"),
     routeCandidatesList: document.getElementById("routeCandidatesList"),
     formHeading: document.getElementById("formHeading"),
@@ -221,6 +224,8 @@
     selectedCandidateIndex: 0,
     candidateQueryKey: "",
     isFetchingCandidates: false,
+    avoidTolls: false,
+    avoidHighways: false,
     placesSessionToken: null,
     remoteSearchTimers: { origin: null, destination: null },
     remoteSearchSeq: { origin: 0, destination: 0 },
@@ -1495,7 +1500,42 @@
   function getCandidateCacheKey() {
     const o = el.originInput.value.trim();
     const d = el.destinationInput.value.trim();
-    return `${o}|${d}|${state.mode}|${state.apiKey ? "live" : "demo"}`;
+    const avoidKey =
+      state.mode === "DRIVING" || state.mode === "TWO_WHEELER"
+        ? `t${state.avoidTolls ? 1 : 0}h${state.avoidHighways ? 1 : 0}`
+        : "none";
+    return `${o}|${d}|${state.mode}|${avoidKey}|${state.apiKey ? "live" : "demo"}`;
+  }
+
+  function updateAvoidOptionsUi() {
+    const supportsAvoid = state.mode === "DRIVING" || state.mode === "TWO_WHEELER";
+    if (el.routeAvoidRow) {
+      el.routeAvoidRow.hidden = !supportsAvoid;
+    }
+    if (el.avoidTollsCheckbox) {
+      el.avoidTollsCheckbox.checked = state.avoidTolls;
+    }
+    if (el.avoidHighwaysCheckbox) {
+      el.avoidHighwaysCheckbox.checked = state.avoidHighways;
+    }
+  }
+
+  function buildRouteModifiers(mode) {
+    if ((mode === "DRIVING" || mode === "TWO_WHEELER") && (state.avoidTolls || state.avoidHighways)) {
+      return {
+        avoidTolls: Boolean(state.avoidTolls),
+        avoidHighways: Boolean(state.avoidHighways),
+      };
+    }
+    return null;
+  }
+
+  function getAvoidSummaryTags(mode) {
+    if (mode !== "DRIVING" && mode !== "TWO_WHEELER") return [];
+    const tags = [];
+    if (state.avoidTolls) tags.push("避開收費站");
+    if (state.avoidHighways) tags.push("避開高速公路");
+    return tags;
   }
 
   function getSelectedCandidateRoute() {
@@ -1677,6 +1717,8 @@
             if (state.mode === "DRIVING" || state.mode === "TWO_WHEELER") {
               req.routingPreference = "TRAFFIC_AWARE";
               req.departureTime = queryTime;
+              const modifiers = buildRouteModifiers(state.mode);
+              if (modifiers) req.routeModifiers = modifiers;
             } else if (state.mode === "TRANSIT") {
               req.departureTime = queryTime;
             }
@@ -1726,6 +1768,8 @@
               departureTime: queryTime,
               trafficModel: window.google.maps.TrafficModel.BEST_GUESS,
             };
+            if (state.avoidTolls) req.avoidTolls = true;
+            if (state.avoidHighways) req.avoidHighways = true;
           } else if (state.mode === "TRANSIT") {
             req.transitOptions = { departureTime: queryTime };
           }
@@ -1870,6 +1914,8 @@
           if (mode === "DRIVING" || mode === "TWO_WHEELER") {
             req.routingPreference = "TRAFFIC_AWARE";
             req.departureTime = targetTime;
+            const modifiers = buildRouteModifiers(mode);
+            if (modifiers) req.routeModifiers = modifiers;
           } else if (mode === "TRANSIT") {
             req.departureTime = targetTime;
           }
@@ -1918,6 +1964,8 @@
             departureTime: targetTime,
             trafficModel: window.google.maps.TrafficModel.BEST_GUESS,
           };
+          if (state.avoidTolls) request.avoidTolls = true;
+          if (state.avoidHighways) request.avoidHighways = true;
         } else if (mode === "TRANSIT") {
           request.transitOptions = {
             departureTime: targetTime,
@@ -2259,8 +2307,9 @@
     el.pipeCountNode.textContent = `${items.length} 個時段的車程`;
 
     const modeInfo = MODE_META[queryMeta.mode] || MODE_META.DRIVING;
-    const viaSuffix = queryMeta.routeTitle ? `，${queryMeta.routeTitle}` : "";
-    el.routeSummaryText.textContent = `${queryMeta.origin} 至 ${queryMeta.destination}（${modeInfo.label}${viaSuffix}）`;
+    const summaryParts = [modeInfo.label, ...getAvoidSummaryTags(queryMeta.mode)];
+    if (queryMeta.routeTitle) summaryParts.push(queryMeta.routeTitle);
+    el.routeSummaryText.textContent = `${queryMeta.origin} 至 ${queryMeta.destination}（${summaryParts.join("，")}）`;
 
     const nowLabel = formatTimeHHMM(new Date());
     el.lastUpdatedText.textContent = shiftedToTomorrow
@@ -2378,6 +2427,8 @@
     params.set("probe", el.probeModeSelect.value);
     params.set("interval", el.intervalSelect.value);
     params.set("count", el.slotCountSelect.value);
+    if (state.avoidTolls) params.set("avoidTolls", "1");
+    if (state.avoidHighways) params.set("avoidHighways", "1");
     if (state.activePresetId) {
       params.set("preset", state.activePresetId);
     }
@@ -2409,6 +2460,9 @@
       if (["5", "7"].includes(params.get("count"))) {
         el.slotCountSelect.value = params.get("count");
       }
+      state.avoidTolls = params.get("avoidTolls") === "1";
+      state.avoidHighways = params.get("avoidHighways") === "1";
+      updateAvoidOptionsUi();
       updateProbePreview();
       return true;
     }
@@ -2424,6 +2478,7 @@
       btn.setAttribute("aria-pressed", String(btn.dataset.mode === mode));
     });
     el.modeNote.textContent = MODE_META[mode].note;
+    updateAvoidOptionsUi();
   }
 
   function applyPreset(presetId, shouldQuery = true) {
@@ -2819,6 +2874,20 @@
 
     if (el.refreshRoutesBtn) {
       el.refreshRoutesBtn.addEventListener("click", () => fetchCandidateRoutes({ force: true }));
+    }
+
+    const onAvoidChange = () => {
+      state.avoidTolls = Boolean(el.avoidTollsCheckbox?.checked);
+      state.avoidHighways = Boolean(el.avoidHighwaysCheckbox?.checked);
+      state.activePresetId = null;
+      invalidateCandidates();
+      fetchCandidateRoutes({ force: true });
+    };
+    if (el.avoidTollsCheckbox) {
+      el.avoidTollsCheckbox.addEventListener("change", onAvoidChange);
+    }
+    if (el.avoidHighwaysCheckbox) {
+      el.avoidHighwaysCheckbox.addEventListener("change", onAvoidChange);
     }
 
     if (el.mobileScreenSelect) {

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=6">
+  <link rel="stylesheet" href="./styles.css?v=7">
 </head>
 <body>
   <header class="topbar">
@@ -226,6 +226,16 @@
                 </svg>
                 <span>更新建議路線</span>
               </button>
+            </div>
+            <div class="route-avoid-row" id="routeAvoidRow" role="group" aria-label="路線避開選項">
+              <label class="toggle-chip">
+                <input type="checkbox" id="avoidTollsCheckbox">
+                <span>避開收費站</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="avoidHighwaysCheckbox">
+                <span>避開高速公路</span>
+              </label>
             </div>
             <p class="field-hint" id="candidateRoutesHint">系統將依據你選定的路線查詢各出發時段車程。</p>
             <div class="route-candidates-list" id="routeCandidatesList" role="radiogroup" aria-labelledby="candidateRoutesLabel"></div>
@@ -640,7 +650,7 @@
     </div>
   </footer>
 
-  <script src="./config.js?v=6" defer></script>
-  <script src="./app.js?v=6" defer></script>
+  <script src="./config.js?v=7" defer></script>
+  <script src="./app.js?v=7" defer></script>
 </body>
 </html>
