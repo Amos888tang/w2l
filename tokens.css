@@ -1,0 +1,79 @@
+:root {
+  /* Palette derived from user reference: warm cream paper + Google Maps forest green */
+  --color-paper: oklch(95.4% 0.012 85);
+  --color-surface: oklch(99.2% 0.004 85);
+  --color-surface-subtle: oklch(96.6% 0.009 85);
+  --color-surface-tint: oklch(94.6% 0.024 152);
+  --color-surface-warn: oklch(95.8% 0.028 82);
+  --color-surface-error: oklch(95.5% 0.025 25);
+
+  --color-ink: oklch(22.5% 0.012 155);
+  --color-ink-muted: oklch(44.5% 0.014 152);
+  --color-ink-soft: oklch(56% 0.012 152);
+  --color-accent-ink: oklch(98.5% 0.006 152);
+  --color-backdrop: oklch(22.5% 0.012 155 / 0.42);
+
+  --color-accent: oklch(47.2% 0.112 152);
+  --color-accent-hover: oklch(41.5% 0.106 152);
+  --color-accent-active: oklch(36.5% 0.098 152);
+  --color-bar-muted: oklch(81.5% 0.042 154);
+  --color-bar-track: oklch(93.8% 0.011 85);
+
+  --color-border: oklch(85.5% 0.012 85);
+  --color-border-strong: oklch(76% 0.018 85);
+  --color-border-accent: oklch(51% 0.102 152);
+  --color-border-warn: oklch(72% 0.105 78);
+  --color-border-error: oklch(62% 0.14 25);
+
+  --color-status-warn-ink: oklch(42% 0.095 68);
+  --color-status-error-ink: oklch(44% 0.145 25);
+  --color-focus: oklch(43% 0.125 152);
+
+  /* Typography */
+  --font-sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  --font-num: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+
+  /* App-scope fixed modular type scale (ratio ~1.18) */
+  --text-xs: 0.8125rem;   /* 13px */
+  --text-sm: 0.875rem;    /* 14px */
+  --text-base: 1rem;      /* 16px */
+  --text-md: 1.125rem;    /* 18px */
+  --text-lg: 1.3125rem;   /* 21px */
+  --text-xl: 1.625rem;    /* 26px */
+
+  /* Spacing scale (4px grid) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Layout */
+  --container-max: 1120px;
+  --control-height: 40px;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px oklch(22.5% 0.012 155 / 0.05);
+  --shadow-md: 0 8px 24px oklch(22.5% 0.012 155 / 0.08);
+
+  /* Motion */
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-bar: 360ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Z-index layers */
+  --z-sticky: 20;
+  --z-sticky-nav: 30;
+  --z-drawer-backdrop: 50;
+  --z-drawer: 60;
+}
