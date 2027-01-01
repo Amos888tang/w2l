@@ -536,6 +536,39 @@
     background-color var(--dur-micro) var(--ease-out);
 }
 
+.text-input.has-clear {
+  padding-right: var(--space-10);
+}
+
+.input-clear-btn {
+  position: absolute;
+  right: var(--space-1);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out);
+}
+
+.input-clear-btn:hover {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-ink);
+}
+
+.input-clear-btn:active {
+  background-color: var(--color-surface-tint);
+  color: var(--color-accent);
+}
+
 input[type="date"].text-input,
 input[type="time"].text-input {
   -webkit-appearance: none;

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=4">
+  <link rel="stylesheet" href="./styles.css?v=5">
 </head>
 <body>
   <header class="topbar">
@@ -92,11 +92,17 @@
                 type="text"
                 id="originInput"
                 name="origin"
-                class="text-input"
+                class="text-input has-clear"
                 placeholder="例如：內湖科學園區、點此選取收藏地點"
                 autocomplete="off"
                 required
               >
+              <button type="button" class="input-clear-btn" id="clearOriginBtn" aria-label="清除出發地" hidden>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
               <div class="place-dropdown" id="originDropdown" role="listbox" aria-label="出發地收藏建議" hidden></div>
             </div>
             <div class="saved-quick-bar" id="originQuickBar" aria-label="出發地常用地點">
@@ -125,11 +131,17 @@
                 type="text"
                 id="destinationInput"
                 name="destination"
-                class="text-input"
+                class="text-input has-clear"
                 placeholder="例如：台北101、點此選取收藏地點"
                 autocomplete="off"
                 required
               >
+              <button type="button" class="input-clear-btn" id="clearDestinationBtn" aria-label="清除目的地" hidden>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
               <div class="place-dropdown" id="destinationDropdown" role="listbox" aria-label="目的地收藏建議" hidden></div>
             </div>
             <div class="saved-quick-bar" id="destinationQuickBar" aria-label="目的地常用地點">
@@ -628,7 +640,7 @@
     </div>
   </footer>
 
-  <script src="./config.js?v=4" defer></script>
-  <script src="./app.js?v=4" defer></script>
+  <script src="./config.js?v=5" defer></script>
+  <script src="./app.js?v=5" defer></script>
 </body>
 </html>

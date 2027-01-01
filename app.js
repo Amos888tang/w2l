@@ -142,6 +142,8 @@
     routeForm: document.getElementById("routeForm"),
     originInput: document.getElementById("originInput"),
     destinationInput: document.getElementById("destinationInput"),
+    clearOriginBtn: document.getElementById("clearOriginBtn"),
+    clearDestinationBtn: document.getElementById("clearDestinationBtn"),
     originDropdown: document.getElementById("originDropdown"),
     destinationDropdown: document.getElementById("destinationDropdown"),
     useGpsBtn: document.getElementById("useGpsBtn"),
@@ -636,7 +638,17 @@
     }
     state.activePresetId = null;
     invalidateCandidates();
+    updateClearButtons();
     closePlaceDropdowns();
+  }
+
+  function updateClearButtons() {
+    if (el.clearOriginBtn) {
+      el.clearOriginBtn.hidden = el.originInput.value.trim().length === 0;
+    }
+    if (el.clearDestinationBtn) {
+      el.clearDestinationBtn.hidden = el.destinationInput.value.trim().length === 0;
+    }
   }
 
   function renderPlaceDropdown(target) {
@@ -1202,11 +1214,15 @@
       originAuto.addListener("place_changed", () => {
         state.originCoords = null;
         state.activePresetId = null;
+        invalidateCandidates();
+        updateClearButtons();
       });
       const destAuto = new window.google.maps.places.Autocomplete(el.destinationInput, opts);
       destAuto.addListener("place_changed", () => {
         state.destCoords = null;
         state.activePresetId = null;
+        invalidateCandidates();
+        updateClearButtons();
       });
     } catch {
       // Places API is optional
@@ -2118,6 +2134,7 @@
       state.activePresetId = presetParam && PRESETS[presetParam] ? presetParam : null;
       el.originInput.value = params.get("from") || "";
       el.destinationInput.value = params.get("to") || "";
+      updateClearButtons();
       const modeParam = params.get("mode");
       setTravelMode(MODE_META[modeParam] ? modeParam : "DRIVING");
       el.departureTimeInput.value = params.get("time") || formatTimeHHMM(roundUpToInterval(new Date(), 15));
@@ -2155,6 +2172,7 @@
     state.destCoords = null;
     el.originInput.value = preset.origin;
     el.destinationInput.value = preset.destination;
+    updateClearButtons();
     setTravelMode(preset.mode);
     el.departureDateInput.value = formatDateInput(new Date());
     el.departureTimeInput.value = preset.time;
@@ -2388,6 +2406,7 @@
         state.activePresetId = null;
         invalidateCandidates();
         el.originInput.value = `${lat}, ${lng}`;
+        updateClearButtons();
         el.useGpsBtn.disabled = false;
       },
       () => {
@@ -2581,6 +2600,7 @@
       state.originCoords = null;
       state.activePresetId = null;
       invalidateCandidates();
+      updateClearButtons();
       renderPlaceDropdown("origin");
     });
     el.originInput.addEventListener("blur", () => {
@@ -2594,8 +2614,33 @@
       state.destCoords = null;
       state.activePresetId = null;
       invalidateCandidates();
+      updateClearButtons();
       renderPlaceDropdown("destination");
     });
+
+    if (el.clearOriginBtn) {
+      el.clearOriginBtn.addEventListener("click", () => {
+        el.originInput.value = "";
+        state.originCoords = null;
+        state.activePresetId = null;
+        invalidateCandidates();
+        updateClearButtons();
+        el.originInput.focus();
+        renderPlaceDropdown("origin");
+      });
+    }
+
+    if (el.clearDestinationBtn) {
+      el.clearDestinationBtn.addEventListener("click", () => {
+        el.destinationInput.value = "";
+        state.destCoords = null;
+        state.activePresetId = null;
+        invalidateCandidates();
+        updateClearButtons();
+        el.destinationInput.focus();
+        renderPlaceDropdown("destination");
+      });
+    }
     el.destinationInput.addEventListener("blur", () => {
       window.setTimeout(() => {
         el.destinationDropdown.hidden = true;
@@ -2640,6 +2685,7 @@
       state.destCoords = prevOriginCoords;
       state.activePresetId = null;
       invalidateCandidates();
+      updateClearButtons();
       if (state.deviceMode === "desktop") {
         fetchCandidateRoutes({ force: true });
       }
