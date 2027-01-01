@@ -1289,7 +1289,6 @@ input[type="time"].text-input {
   display: none;
 }
 
-.mobile-preset-row,
 .mobile-step-actions,
 .mobile-step-back,
 .mobile-only-btn {
@@ -1542,13 +1541,6 @@ body[data-device="mobile"] .two-col-fields {
 
 body[data-device="mobile"] .mode-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-body[data-device="mobile"] .mobile-preset-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
 }
 
 body[data-device="mobile"] .mobile-step-actions {
