@@ -3239,15 +3239,13 @@
     updateSavedPlacesUi();
     bindEvents();
 
-    const params = new URLSearchParams(window.location.search);
-    const hasUrlRoute = params.has("from") || params.has("to");
     loadStateFromUrlOrDefaults();
 
     const savedOverride = sessionStorage.getItem(SESSION_KEY_DEVICE);
     if (savedOverride === "mobile" || savedOverride === "desktop") {
       state.deviceOverride = savedOverride;
     }
-    state.mobileScreen = hasUrlRoute ? "result" : "route";
+    state.mobileScreen = "route";
     applyDeviceMode(state.deviceOverride || detectAutoDevice());
 
     if (state.apiKey) {
